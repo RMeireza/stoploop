@@ -52,6 +52,8 @@ class SpanRecorder:
     def __init__(self, conversation_id: str | None = None):
         self.spans = []
         self._sdk = None
+        self._conversation_id = conversation_id
+        self._root_started = False
         dsn = os.environ.get("SENTRY_DSN")
         if dsn:
             try:
@@ -64,7 +66,7 @@ class SpanRecorder:
                 )
                 if conversation_id:
                     try:
-                        from sentry_sdk.ai import set_conversation_id
+                        from sentry_sdk.ai.utils import set_conversation_id
 
                         set_conversation_id(conversation_id)
                     except Exception:
@@ -86,7 +88,24 @@ class SpanRecorder:
             return
         sentry_attrs = {"sentry.op": op}
         sentry_attrs.update({k: _primitive(v) for k, v in attrs.items()})
-        with self._sdk.start_span(name=name, attributes=sentry_attrs) as sp:
+        if self._conversation_id:
+            sentry_attrs.setdefault("gen_ai.conversation.id",
+                                    self._conversation_id)
+        is_root = not self._root_started
+        self._root_started = True
+        if is_root:
+            # SDK 3.x is span-first: parent_span=None makes this the root
+            # segment, and new_trace() stops runs merging into one trace.
+            try:
+                self._sdk.new_trace()
+            except Exception:
+                pass
+            span_ctx = self._sdk.start_span(name=name, parent_span=None,
+                                            attributes=sentry_attrs)
+        else:
+            span_ctx = self._sdk.start_span(name=name,
+                                            attributes=sentry_attrs)
+        with span_ctx as sp:
             try:
                 yield entry
             finally:
