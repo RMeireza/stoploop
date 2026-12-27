@@ -1,7 +1,8 @@
 # StopLoop
 
-A deterministic circuit breaker for AI agent tool loops, built for the
-Sentry Agent Tracing Challenge on DEV.
+StopLoop prevents runaway agent execution with fingerprint-based detection,
+recoverable structured fallbacks, adaptive budgets, and Sentry-native
+observability. Built for the Sentry Agent Tracing Challenge on DEV.
 
 Renamed from LoopGuard to StopLoop on 2026-12-23 (azeriem's call). The
 Sentry project slug stays `loopguard`; traces sent 2026-12-23 evening

@@ -139,3 +139,35 @@ def differentiators():
     trace=[F('order',i) for i in range(12)]
     print("budget-ladder trace:",'sliding-window',run_window(trace),'stoploop',run_stoploop(trace))
 if __name__=='__main__': multiseed(); differentiators()
+
+def ablation():
+    print("\nAblation on multi-seed generated traces (500 loop, 500 healthy)")
+    import random
+    rows=[]
+    for seed in (1,7,42,99,123):
+        rng=random.Random(seed);tools=['search','read','order','payment','stock','summarize']
+        for i in range(200):
+            loop=i%2==0
+            if loop:
+                k=rng.choice([1,2,2,3]);chosen=rng.sample(tools,k);trace=[F(chosen[j%k],rng.choice([1,1,1,2])) for j in range(8)]
+            else:
+                trace=[]
+                for j in range(rng.randint(3,10)):
+                    t=rng.choice(tools);fail=rng.random()<0.15 and (not trace or trace[-1][2] is None)
+                    trace.append(F(t,rng.randint(1,3)) if fail else S(t,rng.randint(1,3)))
+                if all(e for _,_,e in trace):trace.append(S('done'))
+            rows.append((loop,trace))
+    def make(reset,budget):
+        def fn(trace):
+            g=StopLoop(max_calls=budget)
+            for i,(t,a,e) in enumerate(trace,1):
+                if e:
+                    if g.record_failure(t,a,e,estimated_tokens=160):return i,True
+                elif reset:g.record_success()
+                else:g.calls+=1
+            return len(trace),False
+        return fn
+    for name,fn in [('sliding-window',run_window),('no-success-reset',make(False,12)),('no-budget-ladder',make(True,999)),('complete-stoploop',make(True,12))]:
+        d=sum(1 for l,t in rows if l and fn(t)[1]);f=sum(1 for l,t in rows if not l and fn(t)[1])
+        print(f"{name}: recall {d}/500, false-stops {f}/500, healthy completion {500-f}/500")
+if __name__=='__main__': ablation()
