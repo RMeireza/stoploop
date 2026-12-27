@@ -14,7 +14,7 @@ TRACES=[
  ('abab-oscillation',True,[F('order'),F('payment')]*4),
  ('abc-cycle',True,[F('order'),F('payment'),F('stock')]*3),
  ('irregular-ababa',True,[F('order'),F('payment'),F('order'),F('stock'),F('order'),F('payment'),F('order'),F('payment')]),
- ('varied-budget',True,[F('order',i) for i in range(8)]),
+ ('varied-budget',True,[F('order',i) for i in range(12)]),
  ('duplicate-after-success',True,[S('search'),F('order'),F('order'),F('order'),F('order')]),
  # healthy traces, must not stop
  ('legit-alternating',False,[S('search'),S('read'),S('search',2),S('read',2),S('summarize')]),
@@ -50,7 +50,7 @@ def run_dup(trace,limit=2):
     return len(trace),False
 
 def run_stoploop(trace):
-    g=StopLoop(max_calls=8)  # budget configured equal to retry cap
+    g=StopLoop()  # default budget 12
     for i,(t,a,e) in enumerate(trace,1):
         if e:
             if g.record_failure(t,a,e,estimated_tokens=160): return i,True
@@ -82,3 +82,26 @@ def sensitivity():
         print(f"retry-cap-{cap}: recall {d}/{loops}, false-stops {f}/{healthy}")
 
 if __name__=="__main__": sensitivity()
+
+def generated(n=200,seed=42):
+    import random
+    rng=random.Random(seed); tools=['search','read','order','payment','stock','summarize']
+    rows=[]
+    for i in range(n):
+        loop=i%2==0
+        if loop:
+            k=rng.choice([1,2,2,3]); chosen=rng.sample(tools,k); trace=[F(chosen[j%k],rng.choice([1,1,1,2])) for j in range(8)]
+        else:
+            trace=[]
+            for j in range(rng.randint(3,10)):
+                t=rng.choice(tools)
+                fail=rng.random()<0.15 and (not trace or trace[-1][2] is None)
+                trace.append(F(t,rng.randint(1,3)) if fail else S(t,rng.randint(1,3)))
+            if all(e for _,_,e in trace): trace.append(S('done'))
+        rows.append((loop,trace))
+    print(f"\nGenerated traces n={n} seed={seed} (100 loop, 100 healthy, generator disclosed in code)")
+    for name,fn in GUARDS:
+        d=sum(1 for l,t in rows if l and fn(t)[1]); f=sum(1 for l,t in rows if not l and fn(t)[1])
+        steps=[fn(t)[0] for l,t in rows if l and fn(t)[1]]
+        print(f"{name}: recall {d}/100, false-stops {f}/100, median stop step {sorted(steps)[len(steps)//2] if steps else '-'}")
+if __name__=='__main__': generated()

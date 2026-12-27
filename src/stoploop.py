@@ -82,5 +82,7 @@ class StopLoop:
         return None
 
     def record_success(self) -> None:
+        # Progress resets failure memory: a recovered tool is not a loop.
         self.calls += 1
         self._sequence.clear()
+        self._seen.clear()
