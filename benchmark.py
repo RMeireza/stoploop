@@ -23,6 +23,12 @@ TRACES=[
  ('alternating-fail-recover',False,[F('order'),S('payment'),S('order'),S('payment',2)]),
  ('varied-success',False,[S('search',i) for i in range(6)]),
  ('repeat-success',False,[S('poll',1),S('poll',1),S('poll',1),S('done')]),
+ ('long-legit-alternating',False,[S('search',i%3) if i%2==0 else S('read',i%3) for i in range(12)]),
+ ('polling-changing',False,[S('poll',i) for i in range(8)]+[S('done')]),
+ ('identical-success-many',False,[S('status',7)]*6),
+ ('recover-after-3-fails',False,[F('order'),F('payment'),F('stock'),S('order'),S('payment')]),
+ ('cycle-with-progress',False,[S('plan'),S('act'),S('check'),S('plan',2),S('act',2),S('check',2),S('done')]),
+ ('fail-success-fail-success',False,[F('order'),S('order'),F('payment'),S('payment')]),
 ]
 
 def run_cap(trace,cap=8):
@@ -67,3 +73,12 @@ if __name__=='__main__':
     print()
     for n,(d,l,f,h) in agg.items():
         print(f"{n}: loop recall {d}/{l}, healthy false-stops {f}/{h}")
+
+def sensitivity():
+    print("\nSensitivity: retry cap threshold vs loop recall / healthy false-stops")
+    for cap in (3,5,8):
+        d=sum(1 for _,l,t in TRACES if l and run_cap(t,cap)[1]); loops=sum(1 for _,l,_ in TRACES if l)
+        f=sum(1 for _,l,t in TRACES if not l and run_cap(t,cap)[1]); healthy=sum(1 for _,l,_ in TRACES if not l)
+        print(f"retry-cap-{cap}: recall {d}/{loops}, false-stops {f}/{healthy}")
+
+if __name__=="__main__": sensitivity()
