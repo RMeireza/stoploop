@@ -64,7 +64,6 @@ def run_window(trace,window=8,limit=2):
         if e:
             hist.append((t,tuple(sorted(a.items())),e))
             if Counter(hist[-window:])[hist[-1]]>=limit: return i,True
-        else: hist.clear()
     return len(trace),False
 
 GUARDS=[('retry-cap-8',run_cap),('consecutive-duplicate',run_dup),('sliding-window-counter',run_window),('stoploop',run_stoploop)]
@@ -93,7 +92,7 @@ def sensitivity():
 
 if __name__=="__main__": sensitivity()
 
-def generated(n=200,seed=42):
+def generated(n=200,seed=42,quiet=False):
     import random
     rng=random.Random(seed); tools=['search','read','order','payment','stock','summarize']
     rows=[]
@@ -109,16 +108,34 @@ def generated(n=200,seed=42):
                 trace.append(F(t,rng.randint(1,3)) if fail else S(t,rng.randint(1,3)))
             if all(e for _,_,e in trace): trace.append(S('done'))
         rows.append((loop,trace))
-    print(f"\nGenerated traces n={n} seed={seed} (100 loop, 100 healthy, generator disclosed in code)")
+    if not quiet: print(f"\nGenerated traces n={n} seed={seed} (100 loop, 100 healthy, generator disclosed in code)")
     for name,fn in GUARDS:
         d=sum(1 for l,t in rows if l and fn(t)[1]); f=sum(1 for l,t in rows if not l and fn(t)[1])
         steps=[fn(t)[0] for l,t in rows if l and fn(t)[1]]
-        print(f"{name}: recall {d}/100, false-stops {f}/100, median stop step {sorted(steps)[len(steps)//2] if steps else '-'}")
+        if not quiet: print(f"{name}: recall {d}/100, false-stops {f}/100, median stop step {sorted(steps)[len(steps)//2] if steps else '-'}")
+    return {name:(sum(1 for l,t in rows if l and fn(t)[1]),sum(1 for l,t in rows if not l and fn(t)[1])) for name,fn in GUARDS}
 if __name__=='__main__': generated()
 
 def overhead(n=10000):
     import time
-    g=StopLoop(); start=time.perf_counter()
-    for i in range(n): g.record_failure('order',{'id':i},'503',estimated_tokens=1)
-    print(f"\noverhead: {(time.perf_counter()-start)/n*1e6:.1f} microseconds per record_failure, n={n}")
+    g=StopLoop(); times=[]
+    for i in range(n):
+        start=time.perf_counter(); g.record_failure('order',{'id':i},'503',estimated_tokens=1); times.append((time.perf_counter()-start)*1e6)
+    times.sort(); print(f"\noverhead guard-only incl fingerprint, excl span creation: p50 {times[n//2]:.1f}us p95 {times[int(n*.95)]:.1f}us p99 {times[int(n*.99)]:.1f}us, n={n}, warm")
 if __name__=='__main__': overhead()
+
+def multiseed():
+    print("\nMulti-seed generated totals, seeds 1,7,42,99,123 (500 loop, 500 healthy)")
+    tot={}
+    for seed in (1,7,42,99,123):
+        for k,(d,f) in generated(seed=seed,quiet=True).items():
+            a=tot.setdefault(k,[0,0]);a[0]+=d;a[1]+=f
+    for k,(d,f) in tot.items(): print(f"{k}: recall {d}/500, false-stops {f}/500")
+def differentiators():
+    # success-reset: fail, recover, same fail again later. Sliding window without reset trips, StopLoop does not.
+    trace=[F('order'),S('order'),F('order'),S('done')]
+    print("\nsuccess-reset trace:",'sliding-window',run_window(trace),'stoploop',run_stoploop(trace))
+    # budget ladder: varied failures, no fingerprint repeats
+    trace=[F('order',i) for i in range(12)]
+    print("budget-ladder trace:",'sliding-window',run_window(trace),'stoploop',run_stoploop(trace))
+if __name__=='__main__': multiseed(); differentiators()
