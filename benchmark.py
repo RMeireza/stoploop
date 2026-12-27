@@ -57,7 +57,17 @@ def run_stoploop(trace):
         else: g.record_success()
     return len(trace),False
 
-GUARDS=[('retry-cap-8',run_cap),('consecutive-duplicate',run_dup),('stoploop',run_stoploop)]
+def run_window(trace,window=8,limit=2):
+    from collections import Counter
+    hist=[]
+    for i,(t,a,e) in enumerate(trace,1):
+        if e:
+            hist.append((t,tuple(sorted(a.items())),e))
+            if Counter(hist[-window:])[hist[-1]]>=limit: return i,True
+        else: hist.clear()
+    return len(trace),False
+
+GUARDS=[('retry-cap-8',run_cap),('consecutive-duplicate',run_dup),('sliding-window-counter',run_window),('stoploop',run_stoploop)]
 if __name__=='__main__':
     print(f"{'trace':28} {'loop?':6} "+' '.join(f"{n:>24}" for n,_ in GUARDS))
     agg={n:[0,0,0,0] for n,_ in GUARDS} # detected, loops, false, healthy
@@ -105,3 +115,10 @@ def generated(n=200,seed=42):
         steps=[fn(t)[0] for l,t in rows if l and fn(t)[1]]
         print(f"{name}: recall {d}/100, false-stops {f}/100, median stop step {sorted(steps)[len(steps)//2] if steps else '-'}")
 if __name__=='__main__': generated()
+
+def overhead(n=10000):
+    import time
+    g=StopLoop(); start=time.perf_counter()
+    for i in range(n): g.record_failure('order',{'id':i},'503',estimated_tokens=1)
+    print(f"\noverhead: {(time.perf_counter()-start)/n*1e6:.1f} microseconds per record_failure, n={n}")
+if __name__=='__main__': overhead()
